@@ -9,8 +9,7 @@
 <!--
   Bookshelf Reader · 单文件 Material You 阅读器
   - 可通过 ?base=https://example.com 临时覆盖数据源
-  - list.json 里每本书可选字段：dir / cover / description / chapters（章节文件名数组），
-    提供 chapters 后阅读器无需再探测目录。
+  - list.json 里每本书可选字段：dir / cover / description / chapters（章节数组，元素为文件名或 {file,title}）
 -->
 <style>
 :root{
@@ -270,8 +269,6 @@ input[type=range]::-moz-range-thumb{width:6px;height:40px;border-radius:3px;back
  * 配置
  * ===================================================================== */
 const BASE = (new URLSearchParams(location.search).get('base') || 'https://bookdata.92li.uk').replace(/\/+$/, '');
-const GH_API = 'https://api.github.com/repos/lingyicute/Bookshelf/contents/'; // 仅在数据站无法给出章节清单时作为最后的目录探测手段
-const KNOWN = { '她的山，她的海 - 扶华': ['01.池塘.md', '02.信纸.md'] };       // 离线兜底
 const COVER_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
 
 /* =====================================================================
@@ -490,12 +487,7 @@ async function loadChapters(book) {
       const html = await r.text(); const out = [];
       html.replace(/href="([^"]+\.(?:md|markdown|txt))"/gi, (_, h) => { try { out.push(decodeURIComponent(h.split('/').pop())); } catch {} });
       return out.length ? out : undefined;
-    },
-    async () => { // 最后手段：GitHub 目录清单（仅取文件名，正文仍从数据站读取）
-      const r = await fetch(GH_API + enc(book.dir)); if (!r.ok) return;
-      const j = await r.json(); return Array.isArray(j) ? j.filter(f => f.type === 'file').map(f => f.name) : undefined;
-    },
-    async () => KNOWN[book.dir]
+    }
   ];
   for (const a of attempts) {
     try { const r = await a(); if (Array.isArray(r) && r.length) { const c = buildChapters(r); if (c.length) { list = c; break; } } } catch {}
@@ -763,7 +755,7 @@ async function viewBook(book, id) {
     $('#cta').innerHTML = `<button class="btn filled lg sl" data-act="open-read" data-dir="${esc(book.dir)}" data-ch="${idx}">${ic('play')}${p ? `继续阅读 · 第 ${chapters[idx].num} 章` : '开始阅读'}</button>`;
   } catch (e) {
     if (id !== routeId) return;
-    $('#chlist').innerHTML = `<div class="state"><div class="blob">${ic('cloud')}</div><h3>目录加载失败</h3><p>${esc(e.message)}。请确认数据站可访问，或在 list.json 中为该书提供 chapters 字段。</p><button class="btn filled sl" data-act="retry">${ic('refresh')}重试</button></div>`;
+    $('#chlist').innerHTML = `<div class="state"><div class="blob">${ic('cloud')}</div><h3>目录加载失败</h3><p>${esc(e.message)}。请确认数据站可访问，并且 list.json 中该书包含 chapters 字段。</p><button class="btn filled sl" data-act="retry">${ic('refresh')}重试</button></div>`;
   }
 }
 
