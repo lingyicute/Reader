@@ -233,8 +233,9 @@ input[type=range]::-moz-range-thumb{width:6px;height:40px;border-radius:3px;back
 .drawer .dl{flex:1;overflow:auto;padding:8px 12px calc(24px + var(--safe-b));display:flex;flex-direction:column;gap:2px;overscroll-behavior:contain}
 
 /* ---------- Snackbar ---------- */
-.snack{position:fixed;z-index:80;left:50%;bottom:calc(24px + var(--safe-b));transform:translate(-50%,150%);max-width:min(560px,calc(100vw - 32px));padding:14px 20px;border-radius:14px;background:var(--inverse-surface);color:var(--inverse-on-surface);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3);transition:transform .4s var(--ease-emph);display:flex;gap:14px;align-items:center}
-.snack.on{transform:translate(-50%,0)}
+.snack{position:fixed;z-index:80;left:50%;bottom:calc(24px + var(--safe-b));transform:translate(-50%,calc(100% + 48px + var(--safe-b)));max-width:min(560px,calc(100vw - 32px));padding:14px 20px;border-radius:14px;background:var(--inverse-surface);color:var(--inverse-on-surface);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3);transition:transform .4s var(--ease-emph),opacity .2s,visibility 0s .4s;display:flex;gap:14px;align-items:center;visibility:hidden;opacity:0;pointer-events:none}
+.snack:empty{display:none}
+.snack.on{transform:translate(-50%,0);visibility:visible;opacity:1;pointer-events:auto;transition:transform .4s var(--ease-emph),opacity .2s}
 .snack button{color:var(--inverse-primary);font-weight:600}
 
 /* ---------- 响应式 ---------- */
@@ -918,7 +919,7 @@ addEventListener('hashchange', route);
  * ===================================================================== */
 applyTheme(); applyReaderVars();
 (async () => {
-  if (!location.hash || location.hash === '#/' || location.hash === '#') { viewShelf(routeId); }
+  if (!location.hash || location.hash === '#/' || location.hash === '#') { viewShelf(routeId); return; } // 书架自己会等待列表加载，避免重复渲染
   await ensureList();
   route();
 })();
