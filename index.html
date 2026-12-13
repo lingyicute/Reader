@@ -1041,7 +1041,7 @@ async function viewReader(book, n, id) {
   $('#prose').innerHTML = `<header><p class="eyebrow">第 ${c.num} 章</p><h1 class="ct">${esc(ctitle)}</h1></header>${md.html}`;
   $('#prose').insertAdjacentHTML('afterend', `<nav class="chapnav">
     ${prev ? `<button class="prev sl" data-act="goto" data-ch="${n - 1}"><small>上一章</small><b>${esc(prev.title)}</b></button>` : `<button class="prev" disabled><small>上一章</small><b>已是第一章</b></button>`}
-    ${next ? `<button class="next sl" data-act="goto" data-ch="${n + 1}"><small>下一章</small><b>${esc(next.title)}</b></button>` : `<button class="end"><small>全书完</small><b>感谢阅读 ✦</b></button>`}</nav>`);
+    ${next ? `<button class="next sl" data-act="goto" data-ch="${n + 1}"><small>下一章</small><b>${esc(next.title)}</b></button>` : `<button class="end"><small>全书完</small><b>没有下一章啦 ✦</b></button>`}</nav>`);
   $('#rbar .title b').textContent = `第 ${c.num} 章 · ${ctitle}`;
   document.title = `${ctitle} · ${book.title}`;
   // 恢复进度
