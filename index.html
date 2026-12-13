@@ -835,7 +835,7 @@ function renderSheet() {
         <label class="swatch custom ${!settings.coverColor && isCustom ? 'on' : ''}" title="自定义颜色" style="${isCustom ? `background:${esc(settings.seed)}` : ''}"><input type="color" id="seedInput" value="${esc(settings.seed)}">${ic('check')}</label>
       </div>
     </div>
-    <div class="switch-row" data-act="toggle-cover" role="switch" tabindex="0" aria-checked="${settings.coverColor}"><div class="tx"><b>跟随封面取色</b><small>打开书籍时，从封面提取主题色（需数据站允许跨域）</small></div><div class="switch ${settings.coverColor ? 'on' : ''}"></div></div>
+    <div class="switch-row" data-act="toggle-cover" role="switch" tabindex="0" aria-checked="${settings.coverColor}"><div class="tx"><b>跟随封面取色</b><small>打开书籍时，从封面提取主题色</small></div><div class="switch ${settings.coverColor ? 'on' : ''}"></div></div>
     <div class="row"><div class="lab">字号<em id="v-size">${settings.size}px</em></div><input type="range" id="r-size" min="14" max="32" step="1" value="${settings.size}" style="--p:${rangePct(settings.size, 14, 32)}"></div>
     <div class="row"><div class="lab">行距<em id="v-lh">${settings.lh.toFixed(1)}</em></div><input type="range" id="r-lh" min="1.4" max="2.6" step="0.1" value="${settings.lh}" style="--p:${rangePct(settings.lh, 1.4, 2.6)}"></div>
     <div class="row"><div class="lab">字体</div>${seg('font', [['sans', '黑体'], ['serif', '宋体'], ['kai', '楷体'], ['nebulove', 'Nebulove']], settings.font)}<div class="fonthint" id="font-hint">${fontHintHTML(settings.font)}</div></div>
