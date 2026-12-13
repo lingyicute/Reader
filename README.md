@@ -65,6 +65,8 @@ Made with ❤️ by [lingyicute](https://github.com/lingyicute)
 >
 > 需要通过 `http(s)` 网址打开 —— 双击本地文件打开时，浏览器可能不允许 fetch 字体，导致页面回落到系统字体。
 
+想 fork 下来自己架一站？见 [Fork 重利用指南](FORKING.md)，含数据格式、部署方式与许可证边界等各类事宜。
+
 <br>
 
 ## 📄 许可证
