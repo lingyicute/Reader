@@ -10,6 +10,10 @@
   Bookshelf Reader · 单文件 Material You 阅读器
   - 可通过 ?base=https://example.com 临时覆盖数据源
   - list.json 里每本书可选字段：dir / cover / description / chapters（章节数组，元素为文件名或 {file,title}）
+  - 阅读字体随仓库分发（fonts/），首次使用时异步下载并显示进度，之后走 Cache Storage，不依赖用户系统字体：
+      黑体 Noto Sans SC · 宋体 Noto Serif SC · 楷体 LXGW WenKai（均为 SIL OFL 1.1）
+      Nebulove · 星念你 by lingyicute —— 独立授权字体，见 fonts/nebulove/LICENSE.txt
+      来源 https://github.com/lingyicute/Nebulove · https://nebulove.92li.uk
 -->
 <style>
 :root{
@@ -260,6 +264,25 @@ input[type=range]::-moz-range-thumb{width:6px;height:40px;border-radius:3px;back
   .prose{padding:20px 18px}
   .chapnav{padding-left:18px;padding-right:18px;gap:10px}
 }
+/* ---------- 字体下载进度卡片 ---------- */
+.fontcard{position:fixed;z-index:90;left:50%;top:calc(12px + var(--safe-t));width:min(420px,calc(100vw - 24px));transform:translate(-50%,calc(-100% - 24px - var(--safe-t)));padding:12px 10px 12px 14px;border-radius:20px;background:var(--surface-high);color:var(--on-surface);box-shadow:0 6px 24px rgba(0,0,0,.28);display:flex;gap:12px;align-items:center;visibility:hidden;opacity:0;pointer-events:none;font-family:var(--ff-ui);transition:transform .4s var(--ease-emph),opacity .2s,visibility 0s .4s}
+.fontcard.on{transform:translate(-50%,0);visibility:visible;opacity:1;pointer-events:auto;transition:transform .4s var(--ease-emph),opacity .2s}
+.fontcard .fc-ic{width:40px;height:40px;border-radius:12px;background:var(--primary-container);color:var(--on-primary-container);display:grid;place-items:center;flex:none}
+.fontcard .fc-ic svg{width:22px;height:22px;fill:currentColor}
+.fontcard .fc-tx{flex:1;min-width:0}
+.fontcard .fc-tx b{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fontcard .fc-tx small{display:block;font-size:12px;color:var(--on-surface-variant);margin-top:2px;font-variant-numeric:tabular-nums}
+.fontcard .fc-bar{height:4px;border-radius:2px;background:var(--surface-highest);margin-top:8px;overflow:hidden}
+.fontcard .fc-bar i{display:block;height:100%;width:0;border-radius:2px;background:var(--primary);transition:width .2s linear}
+.fontcard .fc-x{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--on-surface-variant);position:relative;overflow:hidden}
+.fontcard .fc-x svg{width:20px;height:20px;fill:currentColor}
+.fontcard .fc-rt{height:36px;padding:0 14px;border-radius:18px;flex:none;font-size:13px;font-weight:600;color:var(--primary);position:relative;overflow:hidden}
+.fontcard.done .fc-bar i{background:var(--tertiary)}
+.fontcard.err .fc-ic{background:var(--error-container);color:var(--on-error-container)}
+.fontcard.err .fc-bar i{background:var(--error)}
+.fonthint{margin-top:10px;font-size:12px;line-height:1.6;color:var(--on-surface-variant)}
+.fonthint a{color:var(--primary);text-decoration:underline;text-underline-offset:2px}
+.fonthint button{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
@@ -269,6 +292,7 @@ input[type=range]::-moz-range-thumb{width:6px;height:40px;border-radius:3px;back
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="阅读设置"></div>
 <aside class="drawer" id="drawer" aria-label="目录"></aside>
 <div class="snack" id="snack" role="status"></div>
+<div class="fontcard" id="fontcard" role="status" aria-live="polite"></div>
 
 <script>
 (() => {
@@ -321,16 +345,18 @@ const ic = (n, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="
  * 设置 & 进度
  * ===================================================================== */
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
-const settings = Object.assign({ seed: '#6750a4', mode: 'auto', font: 'sans', size: 19, lh: 1.9, width: 'm', coverColor: false }, (v => isObj(v) ? v : {})(store.get('bs.settings', {})));
+const settings = Object.assign({ seed: '#6750a4', mode: 'auto', font: 'sans', size: 19, lh: 1.9, width: 'm', coverColor: false, preloadFonts: true }, (v => isObj(v) ? v : {})(store.get('bs.settings', {})));
 const progress = (v => isObj(v) ? v : {})(store.get('bs.progress', {})); // dir -> {ch, y, t, total}
 const saveSettings = () => store.set('bs.settings', settings);
 const saveProgressStore = () => store.set('bs.progress', progress);
 
 const SEEDS = ['#6750a4', '#3b6fd8', '#00897b', '#43a047', '#ef8a17', '#d8467f', '#d84a3b'];
+// 字体族名 RD * / Nebulove 由下方“阅读字体”模块在运行时从仓库内的 fonts/ 注册；后面的系统字体只是下载完成前（及缺字时）的兜底
 const FONTS = {
-  sans: '"PingFang SC","Hiragino Sans GB","Noto Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,sans-serif',
-  serif: '"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun","Times New Roman",serif',
-  kai: '"Kaiti SC","STKaiti","KaiTi","楷体","AR PL UKai CN","Noto Serif SC",serif'
+  sans: '"RD Sans","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif',
+  serif: '"RD Serif","Noto Serif SC","Songti SC","STSong","SimSun","Times New Roman",serif',
+  kai: '"RD Kai","Kaiti SC","STKaiti","KaiTi","楷体","AR PL UKai CN","Noto Serif SC",serif',
+  nebulove: '"Nebulove","RD Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif'
 };
 const WIDTHS = { s: 560, m: 680, l: 840 };
 // 本地存储可能被旧版本或手工改坏：统一校验，避免后续 .toLowerCase()/.toFixed() 等抛异常
@@ -342,6 +368,7 @@ const WIDTHS = { s: 560, m: 680, l: 840 };
   settings.size = clamp(Math.round(Number(settings.size)) || 19, 14, 32);
   settings.lh = clamp(Number(settings.lh) || 1.9, 1.4, 2.6);
   settings.coverColor = settings.coverColor === true;
+  settings.preloadFonts = settings.preloadFonts !== false;
   for (const k of Object.keys(progress)) {
     const p = progress[k];
     if (!isObj(p) || !Number.isFinite(p.ch) || p.ch < 0 || !Number.isFinite(p.total) || p.total <= 0) delete progress[k];
@@ -633,6 +660,166 @@ function closeOverlay() {
   document.documentElement.classList.remove('lock');
 }
 
+/* ---------- 阅读字体：随仓库分发，首次使用时异步下载（带进度）并缓存 ---------- */
+const FONT_CACHE = 'reader-fonts-v1';           // 字体文件有更新时递增，旧缓存会被自动清理
+const FONT_DEFS = {
+  sans:     { name: '黑体', dir: 'fonts/noto-sans-sc',  family: 'RD Sans',  label: '思源黑体 Noto Sans SC' },
+  serif:    { name: '宋体', dir: 'fonts/noto-serif-sc', family: 'RD Serif', label: '思源宋体 Noto Serif SC' },
+  kai:      { name: '楷体', dir: 'fonts/lxgw-wenkai',   family: 'RD Kai',   label: '霞鹜文楷 LXGW WenKai' },
+  nebulove: { name: 'Nebulove', dir: 'fonts/nebulove',  family: 'Nebulove', label: 'Nebulove · 星念你', needs: 'sans' } // 缺字时回落到内置黑体
+};
+const FONT_SIZE_HINT = { sans: 2.3, serif: 3.0, kai: 4.9, nebulove: 1.2 }; // MB，仅用于下载前的提示
+const fontStat = {};                              // id -> { status: loading|ready|error, loaded, total, net, silent, faces, promise }
+const fmtMB = n => (n / 1048576).toFixed(n < 10485760 ? 2 : 1) + ' MB';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let fcHideTimer = 0, fcRaf = 0, fcId = null;
+
+async function fetchFontBlob(url, cache, onBytes) {
+  if (cache) {
+    try { const hit = await cache.match(url); if (hit) { const b = await hit.blob(); onBytes(b.size, true); return b; } } catch {}
+  }
+  let got = 0;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let blob;
+    if (res.body && res.body.getReader) {
+      const rd = res.body.getReader(), parts = [];
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onBytes(value.length, false); }
+      blob = new Blob(parts, { type: 'font/woff2' });
+    } else { blob = await res.blob(); got = blob.size; onBytes(got, false); }
+    if (cache) cache.put(url, new Response(blob, { headers: { 'content-type': 'font/woff2' } })).catch(() => {});
+    return blob;
+  } catch (e) { onBytes(-got, false); throw e; }
+}
+
+function fcRender(id) {
+  const el = $('#fontcard'), st = fontStat[id], d = FONT_DEFS[id];
+  if (!el || !st) return;
+  fcId = id; clearTimeout(fcHideTimer);
+  const t = st.status === 'ready' ? `「${d.name}」字体已就绪` : st.status === 'error' ? `「${d.name}」字体未完整下载` : `正在下载「${d.name}」字体`;
+  el.className = 'fontcard on ' + (st.status === 'ready' ? 'done' : st.status === 'error' ? 'err' : '');
+  el.innerHTML = `<div class="fc-ic">${ic('text')}</div><div class="fc-tx"><b>${esc(t)}</b><small id="fc-s"></small><div class="fc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="fc-b"></i></div></div>`
+    + (st.status === 'error' ? `<button class="fc-rt sl" data-act="font-retry" data-id="${id}">重试</button>` : '')
+    + `<button class="fc-x sl" data-act="fc-hide" aria-label="隐藏（后台继续）">${ic('close')}</button>`;
+  fcTick(id);
+  if (st.status === 'ready') fcHideTimer = setTimeout(() => el.classList.remove('on'), 1800);
+}
+function fcTick(id) {
+  const st = fontStat[id]; if (!st || id !== fcId) return;
+  const pct = st.status === 'ready' ? 100 : st.total ? Math.min(100, Math.floor(st.loaded / st.total * 100)) : 0;
+  const s = $('#fc-s'), b = $('#fc-b'); if (!s || !b) return;
+  s.textContent = st.status === 'ready' ? '已缓存到本机，之后无需再次下载'
+    : st.status === 'error' ? '已临时用系统字体显示，请检查网络后重试'
+    : `${fmtMB(st.loaded)} / ${st.total ? fmtMB(st.total) : '…'} · ${pct}%`;
+  b.style.width = pct + '%'; b.parentNode.setAttribute('aria-valuenow', pct);
+}
+function fontProgress(id) {
+  if (fcRaf) return;
+  fcRaf = requestAnimationFrame(() => { fcRaf = 0; fcTick(id); refreshFontHint(); });
+}
+
+async function loadFontFiles(id, st) {
+  const def = FONT_DEFS[id];
+  const base = new URL(def.dir + '/', document.baseURI).href;
+  let cache = null;
+  try {
+    cache = await caches.open(FONT_CACHE);
+    caches.keys().then(ks => ks.filter(k => k.startsWith('reader-fonts-') && k !== FONT_CACHE).forEach(k => caches.delete(k))).catch(() => {});
+  } catch {}
+  // 只有真正产生网络下载时才弹出进度卡片；命中缓存的回访静默完成
+  const onBytes = (n, cached) => {
+    st.loaded = Math.max(0, st.loaded + n);
+    if (!cached && !st.net) { st.net = true; if (!st.silent) fcRender(id); }
+    fontProgress(id);
+  };
+  let manifest;
+  for (let t = 0; ; t++) {
+    try { manifest = JSON.parse(await (await fetchFontBlob(base + 'manifest.json', cache, () => {})).text()); break; }
+    catch (e) { if (t >= 2) throw e; await sleep(500 * (t + 1)); }
+  }
+  const files = manifest.files; st.total = manifest.size || files.reduce((a, f) => a + f.s, 0);
+  const blobs = new Array(files.length); let next = 0;
+  // 切片一到就注册：正文不必等全部切片到齐，某个字符所在的切片一就绪就换成网页字体
+  const register = k => {
+    if (!blobs[k]) return;
+    try {
+      const desc = { display: 'swap' }; if (files[k].r) desc.unicodeRange = files[k].r;
+      const face = new FontFace(def.family, `url(${URL.createObjectURL(blobs[k])}) format("woff2")`, desc);
+      document.fonts.add(face); st.faces.push(face);
+      if (files.length === 1) face.load().catch(() => {});
+    } catch {}
+  };
+  const worker = async () => {
+    while (next < files.length) {
+      const k = next++;
+      for (let t = 0; t < 3 && !blobs[k]; t++) {
+        try { blobs[k] = await fetchFontBlob(base + files[k].f, cache, onBytes); register(k); }
+        catch { await sleep(400 * (t + 1)); }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, files.length) }, worker));
+  return blobs.every(Boolean);
+}
+
+function ensureFont(id, opts = {}) {
+  const def = FONT_DEFS[id]; if (!def) return Promise.resolve(false);
+  if (def.needs) ensureFont(def.needs, { silent: true });
+  let st = fontStat[id];
+  if (st) {
+    if (st.status === 'loading' && st.silent && !opts.silent) { st.silent = false; if (st.net) fcRender(id); }
+    return st.promise;
+  }
+  st = fontStat[id] = { status: 'loading', loaded: 0, total: 0, net: false, silent: !!opts.silent, faces: [] };
+  st.promise = loadFontFiles(id, st).catch(() => false).then(ok => {
+    st.status = ok ? 'ready' : 'error';
+    if (ok) st.loaded = st.total;
+    if (!st.silent && !st.hidden && (st.net || !ok)) fcRender(id);
+    refreshFontHint();
+    return ok;
+  });
+  refreshFontHint();
+  return st.promise;
+}
+// 空闲时静默预加载其他字体：切换字体时无需等待。省流量 / 弱网下不预加载，可在设置里关闭
+function scheduleIdlePreload() {
+  if (settings.preloadFonts === false) return;
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || /2g$/.test(conn.effectiveType || ''))) return;
+  const run = async () => {
+    if (settings.preloadFonts === false) return;
+    for (const id of Object.keys(FONT_DEFS)) {
+      if (id === settings.font || fontStat[id]?.status === 'ready') continue;
+      await ensureFont(id, { silent: true });
+      await sleep(300); // 字体之间留一点间隔，避免长时间占用网络
+    }
+  };
+  if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 10000 });
+  else setTimeout(run, 4000);
+}
+function retryFont(id) {
+  const st = fontStat[id];
+  if (st) { st.faces.forEach(f => { try { document.fonts.delete(f); } catch {} }); delete fontStat[id]; }
+  return ensureFont(id);
+}
+// 等当前字体及其切片就绪（最多 ms 毫秒），用于恢复阅读位置前，避免字体替换造成版面位移
+const fontsSettled = (ms = 6000) => Promise.race([
+  (async () => { await fontStat[settings.font]?.promise; await new Promise(r => requestAnimationFrame(r)); await document.fonts.ready; })().catch(() => {}),
+  sleep(ms)
+]);
+function fontHintHTML(id) {
+  const d = FONT_DEFS[id], st = fontStat[id]; if (!d) return '';
+  let h;
+  if (!st) h = `${esc(d.label)} · 首次使用需下载约 ${FONT_SIZE_HINT[id]} MB`;
+  else if (st.status === 'loading') h = `${esc(d.label)} · ${st.net ? `正在下载 ${st.total ? Math.min(100, Math.floor(st.loaded / st.total * 100)) : 0}%（${fmtMB(st.loaded)}${st.total ? ' / ' + fmtMB(st.total) : ''}）` : '正在从本机缓存载入…'}`;
+  else if (st.status === 'ready') h = `${esc(d.label)} · 已就绪，已缓存可离线使用`;
+  else h = `${esc(d.label)} · 未完整下载，暂用系统字体 <button data-act="font-retry" data-id="${id}">重试</button>`;
+  if (id === 'nebulove') h += `<br>梨的亲笔手写体，喜欢请扣 1！<a href="https://nebulove.92li.uk" target="_blank" rel="noopener">官网</a>`;
+  return h;
+}
+function refreshFontHint() { const el = $('#font-hint'); if (el) el.innerHTML = fontHintHTML(settings.font); }
+
 /* ---------- 设置面板 ---------- */
 function rangePct(v, a, b) { return ((v - a) / (b - a) * 100).toFixed(1) + '%'; }
 function renderSheet() {
@@ -651,7 +838,8 @@ function renderSheet() {
     <div class="switch-row" data-act="toggle-cover" role="switch" tabindex="0" aria-checked="${settings.coverColor}"><div class="tx"><b>跟随封面取色</b><small>打开书籍时，从封面提取主题色（需数据站允许跨域）</small></div><div class="switch ${settings.coverColor ? 'on' : ''}"></div></div>
     <div class="row"><div class="lab">字号<em id="v-size">${settings.size}px</em></div><input type="range" id="r-size" min="14" max="32" step="1" value="${settings.size}" style="--p:${rangePct(settings.size, 14, 32)}"></div>
     <div class="row"><div class="lab">行距<em id="v-lh">${settings.lh.toFixed(1)}</em></div><input type="range" id="r-lh" min="1.4" max="2.6" step="0.1" value="${settings.lh}" style="--p:${rangePct(settings.lh, 1.4, 2.6)}"></div>
-    <div class="row"><div class="lab">字体</div>${seg('font', [['sans', '黑体'], ['serif', '宋体'], ['kai', '楷体']], settings.font)}</div>
+    <div class="row"><div class="lab">字体</div>${seg('font', [['sans', '黑体'], ['serif', '宋体'], ['kai', '楷体'], ['nebulove', 'Nebulove']], settings.font)}<div class="fonthint" id="font-hint">${fontHintHTML(settings.font)}</div></div>
+    <div class="switch-row" data-act="toggle-preload" role="switch" tabindex="0" aria-checked="${settings.preloadFonts}"><div class="tx"><b>空闲预加载字体</b><small>网络良好时，在空闲时间下载其他字体，切换时无需等待（省流量 / 弱网下不预加载）</small></div><div class="switch ${settings.preloadFonts ? 'on' : ''}"></div></div>
     <div class="row"><div class="lab">版心宽度</div>${seg('width', [['s', '窄'], ['m', '适中'], ['l', '宽']], settings.width)}</div>
     <div class="preview">在一个陌生的房间醒来，池唐有点反应不过来。窗外好像下雨了，南林市这地方格外喜欢下雨。</div>
     <div style="display:flex;justify-content:flex-end;margin-top:20px"><button class="btn tonal sl" data-act="close">完成</button></div>`;
@@ -859,7 +1047,14 @@ async function viewReader(book, n, id) {
   // 恢复进度
   const p = progress[book.dir];
   const restore = p && p.ch === n && p.y > 0.002 && p.y < 0.995;
-  if (restore) requestAnimationFrame(() => scrollTo(0, Math.max(0, p.y * (document.documentElement.scrollHeight - innerHeight))));
+  if (restore) {
+    const apply = () => scrollTo(0, Math.max(0, p.y * (document.documentElement.scrollHeight - innerHeight)));
+    requestAnimationFrame(() => {
+      apply(); const y0 = scrollY;
+      // 阅读字体就绪后版面会重排：若用户尚未手动滚动，则按比例重新定位一次
+      fontsSettled().then(() => { if (id === routeId && Math.abs(scrollY - y0) < 2) apply(); });
+    });
+  }
   else scrollTo(0, 0);
   recordProgress(book, n, restore ? p.y : 0, chapters.length);
   bindReaderScroll(book, n, chapters.length, id);
@@ -922,7 +1117,10 @@ document.addEventListener('click', e => {
     case 'reload': state.status = 'loading'; viewShelf(routeId, true); break;
     case 'retry': route(); break;
     case 'clear-q': state.query = ''; { const q = $('#q'); if (q) { q.value = ''; q.focus(); } refreshGrid(); } break;
-    case 'set': settings[d.k] = d.v; saveSettings(); if (d.k === 'mode') applyTheme(); else applyReaderVars(); renderSheet(); break;
+    case 'set': settings[d.k] = d.v; saveSettings(); if (d.k === 'mode') applyTheme(); else applyReaderVars(); if (d.k === 'font') ensureFont(d.v); renderSheet(); break;
+    case 'toggle-preload': settings.preloadFonts = !settings.preloadFonts; saveSettings(); renderSheet(); if (settings.preloadFonts) scheduleIdlePreload(); break;
+    case 'fc-hide': $('#fontcard').classList.remove('on'); if (fontStat[fcId]) fontStat[fcId].hidden = true; break;
+    case 'font-retry': retryFont(d.id); renderSheet(); break;
     case 'seed': settings.seed = d.v; settings.coverColor = false; themeOverride = null; saveSettings(); applyTheme(); renderSheet(); break;
     case 'toggle-cover': {
       settings.coverColor = !settings.coverColor; saveSettings();
@@ -960,6 +1158,8 @@ addEventListener('hashchange', route);
  * 启动
  * ===================================================================== */
 applyTheme(); applyReaderVars();
+ensureFont(settings.font); // 首次访问：异步下载当前阅读字体并显示进度；回访直接命中缓存
+scheduleIdlePreload(); // 空闲时静默预加载其他字体，切换字体时无需等待
 (async () => {
   if (!location.hash || location.hash === '#/' || location.hash === '#') { viewShelf(routeId); return; } // 书架自己会等待列表加载，避免重复渲染
   await ensureList();
