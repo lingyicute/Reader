@@ -800,17 +800,21 @@ function ensureFont(id, opts = {}) {
   return st.promise;
 }
 // 空闲时静默预加载其他字体：切换字体时无需等待。省流量 / 弱网下不预加载，可在设置里关闭
+let preloadScheduled = false;
 function scheduleIdlePreload() {
-  if (settings.preloadFonts === false) return;
+  if (!settings.preloadFonts || preloadScheduled) return;
   const conn = navigator.connection;
   if (conn && (conn.saveData || /2g$/.test(conn.effectiveType || ''))) return;
+  preloadScheduled = true;
   const run = async () => {
-    if (settings.preloadFonts === false) return;
-    for (const id of Object.keys(FONT_DEFS)) {
-      if (id === settings.font || fontStat[id]?.status === 'ready') continue;
-      await ensureFont(id, { silent: true });
-      await sleep(300); // 字体之间留一点间隔，避免长时间占用网络
-    }
+    try {
+      for (const id of Object.keys(FONT_DEFS)) {
+        if (!settings.preloadFonts) break;
+        if (id === settings.font || fontStat[id]?.status === 'ready') continue;
+        await ensureFont(id, { silent: true });
+        await sleep(300); // 字体之间留一点间隔，避免长时间占用网络
+      }
+    } finally { preloadScheduled = false; }
   };
   if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 10000 });
   else setTimeout(run, 4000);
