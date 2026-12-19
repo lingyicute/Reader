@@ -753,29 +753,31 @@ async function loadFontFiles(id, st) {
     try { manifest = JSON.parse(await (await fetchFontBlob(base + 'manifest.json', cache, () => {})).text()); break; }
     catch (e) { if (t >= 2) throw e; await sleep(500 * (t + 1)); }
   }
-  const files = manifest.files; st.total = manifest.size || files.reduce((a, f) => a + f.s, 0);
-  const blobs = new Array(files.length); let next = 0;
-  // 切片一到就注册：正文不必等全部切片到齐，某个字符所在的切片一就绪就换成网页字体
-  const register = k => {
-    if (!blobs[k]) return;
+  const files = manifest.files;
+  if (!Array.isArray(files) || !files.length) return false;
+  st.total = manifest.size || files.reduce((a, f) => a + f.s, 0);
+  let next = 0;
+  // 切片一到就注册，不必等全部切片到齐。
+  const register = (file, blob) => {
+    const url = URL.createObjectURL(blob);
     try {
-      const desc = { display: 'swap' }; if (files[k].r) desc.unicodeRange = files[k].r;
-      const face = new FontFace(def.family, `url(${URL.createObjectURL(blobs[k])}) format("woff2")`, desc);
-      document.fonts.add(face); st.faces.push(face);
+      const desc = { display: 'swap' }; if (file.r) desc.unicodeRange = file.r;
+      const face = new FontFace(def.family, `url(${url}) format("woff2")`, desc);
+      document.fonts.add(face); st.faces.push({ face, url });
       if (files.length === 1) face.load().catch(() => {});
-    } catch {}
+    } catch { URL.revokeObjectURL(url); }
   };
   const worker = async () => {
     while (next < files.length) {
-      const k = next++;
-      for (let t = 0; t < 3 && !blobs[k]; t++) {
-        try { blobs[k] = await fetchFontBlob(base + files[k].f, cache, onBytes); register(k); }
-        catch { await sleep(400 * (t + 1)); }
+      const file = files[next++];
+      for (let t = 0; t < 3; t++) {
+        try { register(file, await fetchFontBlob(base + file.f, cache, onBytes)); break; }
+        catch { if (t < 2) await sleep(400 * (t + 1)); }
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(6, files.length) }, worker));
-  return blobs.every(Boolean);
+  return st.faces.length === files.length;
 }
 
 function ensureFont(id, opts = {}) {
@@ -815,7 +817,11 @@ function scheduleIdlePreload() {
 }
 function retryFont(id) {
   const st = fontStat[id];
-  if (st) { st.faces.forEach(f => { try { document.fonts.delete(f); } catch {} }); delete fontStat[id]; }
+  if (st?.status === 'loading') return st.promise;
+  if (st) {
+    for (const { face, url } of st.faces) { document.fonts.delete(face); URL.revokeObjectURL(url); }
+    delete fontStat[id];
+  }
   return ensureFont(id);
 }
 // 等当前字体及其切片就绪（最多 ms 毫秒），用于恢复阅读位置前，避免字体替换造成版面位移
