@@ -537,7 +537,8 @@ function buildChapters(list) {
   return names.map((x, i) => { const p = parseChapterName(x.file, i); if (x.title) p.title = x.title; return p; });
 }
 async function loadChapters(book) {
-  if (state.chapters[book.dir]) return state.chapters[book.dir];
+  const cache = state.chapters;
+  if (cache[book.dir]) return cache[book.dir];
   let list = null;
   const attempts = [
     async () => book.chapters,
@@ -565,8 +566,10 @@ async function loadChapters(book) {
     if (cached) list = cached;
   }
   if (!list) throw new Error('无法获取章节目录');
-  store.set('bs.ch.' + book.dir, list);
-  state.chapters[book.dir] = list;
+  if (cache === state.chapters) {
+    store.set('bs.ch.' + book.dir, list);
+    cache[book.dir] = list;
+  }
   return list;
 }
 async function loadText(book, ch) {
@@ -912,7 +915,7 @@ function route() {
   if (flushProgress) { flushProgress(); flushProgress = null; } // 离开阅读页前写入最后的阅读位置
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(safeDecode);
   const go = async () => {
-    if (state.status === 'loading' && !state.books.length && parts[0] !== '') await ensureList();
+    if (state.status === 'loading' && parts[0] !== '') await ensureList();
     if (id !== routeId) return;
     if (parts[0] === 'b' || parts[0] === 'r') {
       const book = bookByDir(parts[1]);
@@ -925,7 +928,7 @@ function route() {
 }
 let listPromise = null;
 function ensureList(force) {
-  if (!listPromise || force) {
+  if (!listPromise) {
     const p = loadList(force).finally(() => { if (listPromise === p) listPromise = null; });
     listPromise = p;
   }
@@ -1119,7 +1122,9 @@ document.addEventListener('click', e => {
     case 'settings': openOverlay('settings'); break;
     case 'chapters': if (cur.chapters) openOverlay('chapters'); break;
     case 'close': closeOverlay(); break;
-    case 'reload': state.status = 'loading'; viewShelf(routeId, true); break;
+    case 'reload':
+      if (!listPromise) { state.status = 'loading'; viewShelf(routeId, true); }
+      break;
     case 'retry': route(); break;
     case 'clear-q': state.query = ''; { const q = $('#q'); if (q) { q.value = ''; q.focus(); } refreshGrid(); } break;
     case 'set': settings[d.k] = d.v; saveSettings(); if (d.k === 'mode') applyTheme(); else applyReaderVars(); if (d.k === 'font') ensureFont(d.v); renderSheet(); break;
@@ -1167,11 +1172,7 @@ addEventListener('hashchange', route);
 applyTheme(); applyReaderVars();
 ensureFont(settings.font); // 首次访问：异步下载当前阅读字体并显示进度；回访直接命中缓存
 scheduleIdlePreload(); // 空闲时静默预加载其他字体，切换字体时无需等待
-(async () => {
-  if (!location.hash || location.hash === '#/' || location.hash === '#') { viewShelf(routeId); return; } // 书架自己会等待列表加载，避免重复渲染
-  await ensureList();
-  route();
-})();
+route();
 })();
 </script>
 </body>
