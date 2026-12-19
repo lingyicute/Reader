@@ -489,6 +489,7 @@ async function syncCoverTheme(book) {
  * 数据层
  * ===================================================================== */
 const state = { books: [], status: 'loading', error: '', chapters: Object.create(null), query: '' };
+const booksByDir = new Map();
 const textCache = new Map();
 const TEXT_CACHE_LIMIT = 8; // 保留最近阅读和预取的章节
 
@@ -499,7 +500,15 @@ function normBook(b) {
   const authors = Array.isArray(b.authors) ? b.authors.map(str).filter(Boolean).join(' / ') : (str(b.authors) || str(b.author));
   const title = str(b.title) || str(b.name) || '未命名';
   const dir = str(b.dir) || str(b.path) || (authors ? `${title} - ${authors}` : title);
-  return { ...b, title, authors, dir, cover: typeof b.cover === 'string' ? b.cover : '', desc: str(b.description) || str(b.desc) || str(b.summary) };
+  return { ...b, title, authors, dir, searchText: (title + ' ' + authors).toLowerCase(), cover: typeof b.cover === 'string' ? b.cover : '', desc: str(b.description) || str(b.desc) || str(b.summary) };
+}
+function setBooks(data) {
+  state.books = listOf(data).map(normBook);
+  booksByDir.clear();
+  for (const book of state.books) {
+    if (!booksByDir.has(book.dir)) booksByDir.set(book.dir, book);
+  }
+  state.status = 'ok';
 }
 async function loadList(force) {
   state.status = 'loading';
@@ -510,13 +519,11 @@ async function loadList(force) {
     store.set('bs.list', data);
     state.chapters = Object.create(null);
     textCache.clear();
-    state.books = listOf(data).map(normBook);
-    state.status = 'ok';
+    setBooks(data);
   } catch (e) {
     const cached = store.get('bs.list', null);
     if (cached) {
-      state.books = listOf(cached).map(normBook);
-      state.status = 'ok';
+      setBooks(cached);
       toast('无法连接数据站，已显示本地缓存');
     } else {
       state.status = 'error';
@@ -903,7 +910,6 @@ function renderDrawer() {
 const app = $('#app');
 const cur = { book: null, chapters: null, ch: 0 };
 let routeId = 0, viewAbort = null, saveTimer = null, flushProgress = null;
-const bookByDir = dir => state.books.find(b => b.dir === dir);
 const goto = h => { location.hash = h; };
 
 function coverUrl(book, i = 0) { return book.cover && i === 0 ? (/^https?:/i.test(book.cover) ? cdnUrl(book.cover) : urlOf(book.dir, book.cover)) : urlOf(book.dir, 'cover.' + COVER_EXTS[book.cover ? i - 1 : i]); }
@@ -914,7 +920,7 @@ function coverHTML(book, extra = '') {
 }
 document.addEventListener('error', e => {
   const t = e.target; if (!(t instanceof HTMLImageElement) || !t.hasAttribute('data-cover')) return;
-  const book = bookByDir(t.dataset.dir); let i = +t.dataset.i + 1;
+  const book = booksByDir.get(t.dataset.dir); let i = +t.dataset.i + 1;
   const max = COVER_EXTS.length + (book && book.cover ? 1 : 0);
   if (!book || i >= max) { t.remove(); return; }
   t.dataset.i = i; t.src = coverUrl(book, i);
@@ -936,7 +942,7 @@ function route() {
     if (state.status === 'loading' && parts[0] !== '') await ensureList();
     if (id !== routeId) return;
     if (parts[0] === 'b' || parts[0] === 'r') {
-      const book = bookByDir(parts[1]);
+      const book = booksByDir.get(parts[1]);
       if (!book) { if (state.status === 'error') return viewShelf(id); return goto('#/'); }
       return parts[0] === 'b' ? viewBook(book, id) : viewReader(book, parseInt(parts[2], 10) || 0, id);
     }
@@ -966,9 +972,9 @@ function bindScrolledBar(sig) {
 function skeletonGrid() { return Array.from({ length: 6 }, () => `<div class="sk-card"><div class="sk c"></div><div class="sk l"></div><div class="sk l s"></div></div>`).join(''); }
 function gridHTML() {
   const q = state.query.trim().toLowerCase();
-  const list = state.books.filter(b => !q || (b.title + ' ' + b.authors).toLowerCase().includes(q));
   if (state.status === 'loading') return `<div class="grid">${skeletonGrid()}</div>`;
   if (state.status === 'error') return `<div class="state"><div class="blob">${ic('cloud')}</div><h3>无法加载书架</h3><p>从 ${esc(BASE)} 读取 list.json 失败（${esc(state.error)}）。请检查网络，或确认数据站已允许跨域访问。</p><button class="btn filled sl" data-act="reload">${ic('refresh')}重试</button></div>`;
+  const list = q ? state.books.filter(b => b.searchText.includes(q)) : state.books;
   if (!list.length) return `<div class="state"><div class="blob">${ic(q ? 'search' : 'book')}</div><h3>${q ? '没有找到相关书籍' : '书架还是空的'}</h3><p>${q ? '换个关键词试试看。' : '向仓库添加书籍并更新 list.json 后，这里就会出现。'}</p></div>`;
   return `<div class="grid">${list.map((b, i) => {
     const p = pct(b);
@@ -977,9 +983,13 @@ function gridHTML() {
 }
 function continueHTML() {
   if (state.status !== 'ok' || state.query) return '';
-  const best = state.books.map(b => ({ b, p: progress[b.dir] })).filter(x => x.p && x.p.t).sort((a, b) => b.p.t - a.p.t)[0];
-  if (!best) return '';
-  const { b, p } = best; const ch = state.chapters[b.dir]?.[p.ch] || store.get('bs.ch.' + b.dir, [])[p.ch];
+  let b, p;
+  for (const book of state.books) {
+    const entry = progress[book.dir];
+    if (entry?.t && (!p || entry.t > p.t)) { b = book; p = entry; }
+  }
+  if (!b) return '';
+  const ch = state.chapters[b.dir]?.[p.ch] || store.get('bs.ch.' + b.dir, [])[p.ch];
   return `<button class="continue sl" data-act="open-read" data-dir="${esc(b.dir)}" data-ch="${p.ch}">${coverHTML(b)}
     <div class="info"><small>继续阅读</small><b>${esc(b.title)}</b><span>${ch ? `第 ${ch.num} 章 · ${esc(ch.title)}` : `第 ${p.ch + 1} 章`} · 已读 ${pct(b).toFixed(0)}%</span></div><div class="go">${ic('play')}</div></button>`;
 }
