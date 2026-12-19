@@ -346,7 +346,8 @@ const ic = (n, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="
  * ===================================================================== */
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const settings = Object.assign({ seed: '#6750a4', mode: 'auto', font: 'sans', size: 19, lh: 1.9, width: 'm', coverColor: false, preloadFonts: true }, (v => isObj(v) ? v : {})(store.get('bs.settings', {})));
-const progress = (v => isObj(v) ? v : {})(store.get('bs.progress', {})); // dir -> {ch, y, t, total}
+const savedProgress = store.get('bs.progress', {});
+const progress = Object.assign(Object.create(null), isObj(savedProgress) ? savedProgress : {}); // dir -> {ch, y, t, total}
 const saveSettings = () => store.set('bs.settings', settings);
 const saveProgressStore = () => store.set('bs.progress', progress);
 
@@ -487,7 +488,7 @@ async function syncCoverTheme(book) {
 /* =====================================================================
  * 数据层
  * ===================================================================== */
-const state = { books: [], status: 'loading', error: '', chapters: {}, query: '' };
+const state = { books: [], status: 'loading', error: '', chapters: Object.create(null), query: '' };
 const textCache = new Map();
 
 const listOf = d => { const a = Array.isArray(d) ? d : d && d.books; return Array.isArray(a) ? a : []; };
@@ -506,7 +507,7 @@ async function loadList(force) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
     store.set('bs.list', data);
-    state.chapters = {};
+    state.chapters = Object.create(null);
     state.books = listOf(data).map(normBook);
     state.status = 'ok';
   } catch (e) {
@@ -864,14 +865,15 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { if (e.target.id === 'seedInput' && overlay === 'settings') renderSheet(); });
 
 /* ---------- 目录抽屉 ---------- */
-function chapterItems(book, chapters, curIdx, readUpTo) {
-  return chapters.map((c, i) => `<button class="chitem sl ${i === curIdx ? 'current' : i < readUpTo ? 'read' : ''}" data-act="goto" data-ch="${i}">
+function chapterItems(book, chapters, curIdx, readUpTo, inDrawer = false) {
+  const action = inDrawer ? 'data-act="goto"' : `data-act="read-ch" data-dir="${esc(book.dir)}"`;
+  return chapters.map((c, i) => `<button class="chitem sl ${i === curIdx ? 'current' : i < readUpTo ? 'read' : ''}" ${action} data-ch="${i}">
     <span class="n">${String(c.num).padStart(2, '0')}</span><span class="t">${esc(c.title)}</span>${i === curIdx ? `<span class="tag">当前</span>` : i < readUpTo ? ic('check') : ''}</button>`).join('');
 }
 function renderDrawer() {
   const { book, chapters, ch } = cur;
   if (!book || !chapters) return;
-  $('#drawer').innerHTML = `<div class="dh"><small>目录 · 共 ${chapters.length} 章</small><h2>${esc(book.title)}</h2></div><div class="dl">${chapterItems(book, chapters, ch, ch)}</div>`;
+  $('#drawer').innerHTML = `<div class="dh"><small>目录 · 共 ${chapters.length} 章</small><h2>${esc(book.title)}</h2></div><div class="dl">${chapterItems(book, chapters, ch, ch, true)}</div>`;
 }
 
 /* =====================================================================
@@ -1002,7 +1004,7 @@ async function viewBook(book, id) {
     if (id !== routeId) return;
     const idx = p ? clamp(p.ch, 0, chapters.length - 1) : 0;
     const readUpTo = p ? p.ch : 0;
-    $('#chlist').innerHTML = `<h2>目录 · ${chapters.length} 章</h2>` + chapterItems(book, chapters, p ? idx : -1, readUpTo).replace(/data-act="goto"/g, `data-act="read-ch" data-dir="${esc(book.dir)}"`);
+    $('#chlist').innerHTML = `<h2>目录 · ${chapters.length} 章</h2>` + chapterItems(book, chapters, p ? idx : -1, readUpTo);
     $('#chips').innerHTML = `<span class="chip">${ic('list')}${chapters.length} 章</span>${p ? `<span class="chip">${ic('check')}已读 ${pct(book).toFixed(0)}%</span>` : ''}`;
     $('#cta').innerHTML = `<button class="btn filled lg sl" data-act="open-read" data-dir="${esc(book.dir)}" data-ch="${idx}">${ic('play')}${p ? `继续阅读 · 第 ${chapters[idx].num} 章` : '开始阅读'}</button>`;
   } catch (e) {
