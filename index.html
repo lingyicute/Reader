@@ -983,16 +983,18 @@ function continueHTML() {
   return `<button class="continue sl" data-act="open-read" data-dir="${esc(b.dir)}" data-ch="${p.ch}">${coverHTML(b)}
     <div class="info"><small>继续阅读</small><b>${esc(b.title)}</b><span>${ch ? `第 ${ch.num} 章 · ${esc(ch.title)}` : `第 ${p.ch + 1} 章`} · 已读 ${pct(b).toFixed(0)}%</span></div><div class="go">${ic('play')}</div></button>`;
 }
+function shelfInfo() {
+  return (state.status === 'ok' ? `共 ${state.books.length} 本书 · ` : '') + BASE.replace(/^https?:\/\//, '');
+}
 function viewShelf(id, force) {
   document.title = '梨の书架';
   syncCoverTheme(null);
-  const n = state.books.length;
   setView(`
     <header class="appbar" style="max-width:1160px;margin:0 auto;background:transparent"><div class="title"></div>
       <button class="iconbtn sl" data-act="reload" aria-label="刷新">${ic('refresh')}</button>
       <button class="iconbtn sl" data-act="settings" aria-label="外观设置">${ic('palette')}</button></header>
     <main class="wrap">
-      <div class="hero"><div class="eyebrow">${ic('book')}BOOKSHELF</div><h1>梨の书架</h1><p>${state.status === 'ok' ? `共 ${n} 本书 · ` : ''}${esc(BASE.replace(/^https?:\/\//, ''))}</p></div>
+      <div class="hero"><div class="eyebrow">${ic('book')}BOOKSHELF</div><h1>梨の书架</h1><p>${esc(shelfInfo())}</p></div>
       <label class="searchbar">${ic('search')}<input id="q" type="search" placeholder="搜索书名或作者" autocomplete="off" value="${esc(state.query)}"><button class="iconbtn sl" data-act="clear-q" aria-label="清除" style="${state.query ? '' : 'visibility:hidden'}">${ic('close')}</button></label>
       <div id="cont">${continueHTML()}</div>
       <div class="section-title"><span>全部书籍</span></div>
@@ -1001,7 +1003,9 @@ function viewShelf(id, force) {
   scrollTo(0, 0);
   if (state.status === 'loading') ensureList(force).then(() => {
     if (id !== routeId) return;
-    if (/^#\/?$/.test(location.hash)) viewShelf(id); else route();
+    $('.hero p').textContent = shelfInfo();
+    $('#cont').innerHTML = continueHTML();
+    $('#grid').innerHTML = gridHTML();
   });
 }
 
