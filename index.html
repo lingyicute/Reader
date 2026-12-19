@@ -490,6 +490,7 @@ async function syncCoverTheme(book) {
  * ===================================================================== */
 const state = { books: [], status: 'loading', error: '', chapters: Object.create(null), query: '' };
 const textCache = new Map();
+const TEXT_CACHE_LIMIT = 8; // 保留最近阅读和预取的章节
 
 const listOf = d => { const a = Array.isArray(d) ? d : d && d.books; return Array.isArray(a) ? a : []; };
 function normBook(b) {
@@ -508,6 +509,7 @@ async function loadList(force) {
     const data = await r.json();
     store.set('bs.list', data);
     state.chapters = Object.create(null);
+    textCache.clear();
     state.books = listOf(data).map(normBook);
     state.status = 'ok';
   } catch (e) {
@@ -574,10 +576,16 @@ async function loadChapters(book) {
 }
 async function loadText(book, ch) {
   const key = book.dir + '/' + ch.file;
-  if (textCache.has(key)) return textCache.get(key);
+  if (textCache.has(key)) {
+    const hit = textCache.get(key);
+    textCache.delete(key);
+    textCache.set(key, hit);
+    return hit;
+  }
   const p = fetch(urlOf(book.dir, ch.file)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
   textCache.set(key, p);
-  p.catch(() => textCache.delete(key));
+  if (textCache.size > TEXT_CACHE_LIMIT) textCache.delete(textCache.keys().next().value);
+  p.catch(() => { if (textCache.get(key) === p) textCache.delete(key); });
   return p;
 }
 
