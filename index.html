@@ -527,9 +527,12 @@ function parseChapterName(file, idx) {
   return { file, num: m ? parseInt(m[1], 10) : idx + 1, title: (m ? m[2] : base).trim() || base };
 }
 function buildChapters(list) {
-  const names = list.map(x => typeof x === 'string' ? { file: x } : x).filter(x => x && x.file && /\.(md|markdown|txt)$/i.test(x.file));
+  const names = list.map(x => typeof x === 'string' ? { file: x } : x).filter(x => x && typeof x.file === 'string' && /\.(md|markdown|txt)$/i.test(x.file));
   const numbered = names.length > 0 && names.every(x => /^\d+(?:[\s._、\-－—]|$)/.test(x.file.replace(/\.(md|markdown|txt)$/i, '')));
-  if (numbered) names.sort((a, b) => a.file.localeCompare(b.file, 'zh-Hans-CN', { numeric: true }));
+  if (numbered) {
+    const collator = new Intl.Collator('zh-Hans-CN', { numeric: true });
+    names.sort((a, b) => collator.compare(a.file, b.file));
+  }
   return names.map((x, i) => { const p = parseChapterName(x.file, i); if (x.title) p.title = x.title; return p; });
 }
 async function loadChapters(book) {
@@ -912,7 +915,7 @@ function route() {
     if (parts[0] === 'b' || parts[0] === 'r') {
       const book = bookByDir(parts[1]);
       if (!book) { if (state.status === 'error') return viewShelf(id); return goto('#/'); }
-      return parts[0] === 'b' ? viewBook(book, id) : viewReader(book, clamp(parseInt(parts[2] || '0', 10) || 0, 0, 9999), id);
+      return parts[0] === 'b' ? viewBook(book, id) : viewReader(book, parseInt(parts[2], 10) || 0, id);
     }
     viewShelf(id);
   };
