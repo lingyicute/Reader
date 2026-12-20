@@ -617,6 +617,7 @@ const unesc = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;
 const emph = s => s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>').replace(/~~([^~]+)~~/g, '<del>$1</del>');
 function inline(s, dir) {
   s = esc(s).replace(/\u0000/g, '');
+  if (!/[`\[*~]/.test(s)) return s;
   // 先把行内代码 / 图片 / 链接生成的 HTML 暂存为占位符，再处理强调语法，避免 * ~ 污染 URL 与代码
   const stash = [];
   const keep = h => '\u0000' + (stash.push(h) - 1) + '\u0000';
@@ -642,7 +643,7 @@ function renderMd(md, dir) {
   const flushQuote = () => { if (quote.length) { out.push(`<blockquote>${quote.map(q => `<p>${inline(q, dir)}</p>`).join('')}</blockquote>`); quote = []; } };
   let seenContent = false;
   for (const raw of lines) {
-    const t = raw.replace(/^[\s\u3000]+|[\s\u3000]+$/g, '');
+    const t = raw.trim();
     if (!t) { flushQuote(); continue; }
     let m;
     if ((m = /^>\s?(.*)$/.exec(t))) { quote.push(m[1]); seenContent = true; continue; }
