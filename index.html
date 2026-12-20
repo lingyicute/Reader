@@ -318,7 +318,7 @@ const GH_RE = /^https?:\/\/(?:raw\.githubusercontent\.com\/lingyicute\/Bookshelf
 const cdnUrl = u => { const m = GH_RE.exec(u); return m ? BASE + '/' + m[1] : u; };
 const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
 };
 const hashOf = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) | 0; return Math.abs(h); };
 
@@ -1103,8 +1103,7 @@ async function viewReader(book, n, id) {
     fontsSettled().then(() => { if (id === routeId && Math.abs(scrollY - y0) < 2) apply(); });
   }
   else scrollTo(0, 0);
-  recordProgress(book, n, restore ? p.y : 0, chapters.length);
-  bindReaderScroll(book, n, chapters.length, id);
+  bindReaderScroll(book, n, chapters.length, id, restore ? p.y : 0);
   if (next) loadText(book, next).catch(() => {});
 }
 function readerError(book, e, id, loaded) {
@@ -1112,11 +1111,16 @@ function readerError(book, e, id, loaded) {
   const html = `<div class="state"><div class="blob">${ic('cloud')}</div><h3>内容加载失败</h3><p>${esc(e.message)}。请检查网络后重试。</p><button class="btn filled sl" data-act="retry">${ic('refresh')}重试</button></div>`;
   if (box) { box.className = 'prose'; box.innerHTML = html; } else setView(`${barHTML(book, '', false)}<div class="wrap">${html}</div>`);
 }
-function recordProgress(book, ch, y, total) {
-  progress[book.dir] = { ch, y: +y.toFixed(4), t: Date.now(), total };
-  saveProgressStore();
-}
-function bindReaderScroll(book, n, total, id) {
+function bindReaderScroll(book, n, total, id, initialY) {
+  let savedY;
+  const record = ratio => {
+    const y = +ratio.toFixed(4);
+    if (y === savedY) return;
+    progress[book.dir] = { ch: n, y, t: Date.now(), total };
+    if (saveProgressStore()) savedY = y;
+    else savedY = undefined;
+  };
+  record(initialY);
   const bar = $('#rbar'), rp = $('#rp'); let last = scrollY, ticking = false;
   const sig = viewAbort.signal;
   const upd = () => {
@@ -1133,9 +1137,9 @@ function bindReaderScroll(book, n, total, id) {
   };
   const save = () => {
     const max = document.documentElement.scrollHeight - innerHeight;
-    recordProgress(book, n, max > 0 ? clamp(scrollY / max, 0, 1) : 1, total);
+    record(max > 0 ? clamp(scrollY / max, 0, 1) : 1);
   };
-  flushProgress = () => save();
+  flushProgress = save;
   addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(upd); } }, { passive: true, signal: sig });
   addEventListener('pagehide', () => { if (id === routeId) save(); }, { signal: sig });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && id === routeId) save(); }, { signal: sig });
