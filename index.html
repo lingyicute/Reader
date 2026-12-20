@@ -546,9 +546,16 @@ function buildChapters(list) {
   }
   return names.map((x, i) => { const p = parseChapterName(x.file, i); if (x.title) p.title = x.title; return p; });
 }
+const pendingChapters = new WeakMap();
 async function loadChapters(book) {
   const cache = state.chapters;
   if (cache[book.dir]) return cache[book.dir];
+  if (pendingChapters.has(book)) return pendingChapters.get(book);
+  const request = fetchChapters(book, cache).finally(() => pendingChapters.delete(book));
+  pendingChapters.set(book, request);
+  return request;
+}
+async function fetchChapters(book, cache) {
   let list = buildChapters(book.chapters);
   for (const f of ['chapters.json', 'index.json', 'toc.json']) {
     if (list.length) break;
@@ -568,13 +575,14 @@ async function loadChapters(book) {
       }
     } catch {}
   }
-  if (!list.length) {
+  const fromStore = !list.length;
+  if (fromStore) {
     list = store.get('bs.ch.' + book.dir, null);
     if (!Array.isArray(list) || !list.length || !list.every(c => typeof c?.file === 'string')) list = null;
   }
   if (!list) throw new Error('无法获取章节目录');
   if (cache === state.chapters) {
-    store.set('bs.ch.' + book.dir, list);
+    if (!fromStore) store.set('bs.ch.' + book.dir, list);
     cache[book.dir] = list;
   }
   return list;
