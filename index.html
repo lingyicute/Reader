@@ -537,6 +537,7 @@ function parseChapterName(file, idx) {
   return { file, num: m ? parseInt(m[1], 10) : idx + 1, title: (m ? m[2] : base).trim() || base };
 }
 function buildChapters(list) {
+  if (!Array.isArray(list)) return [];
   const names = list.map(x => typeof x === 'string' ? { file: x } : x).filter(x => x && typeof x.file === 'string' && /\.(md|markdown|txt)$/i.test(x.file));
   const numbered = names.length > 0 && names.every(x => /^\d+(?:[\s._、\-－—]|$)/.test(x.file.replace(/\.(md|markdown|txt)$/i, '')));
   if (numbered) {
@@ -548,31 +549,28 @@ function buildChapters(list) {
 async function loadChapters(book) {
   const cache = state.chapters;
   if (cache[book.dir]) return cache[book.dir];
-  let list = null;
-  const attempts = [
-    async () => book.chapters,
-    async () => { // 章节清单文件
-      for (const f of ['chapters.json', 'index.json', 'toc.json']) {
-        try {
-          const r = await fetch(urlOf(book.dir, f)); if (!r.ok) continue;
-          const j = await r.json(); const a = Array.isArray(j) ? j : j.chapters; if (Array.isArray(a) && a.length) return a;
-        } catch {}
-      }
-    },
-    async () => { // 目录索引页
-      const r = await fetch(urlOf(book.dir) + '/'); if (!r.ok) return;
-      if (!/html/i.test(r.headers.get('content-type') || '')) return;
-      const html = await r.text(); const out = [];
-      html.replace(/href="([^"]+\.(?:md|markdown|txt))"/gi, (_, h) => { try { out.push(decodeURIComponent(h.split('/').pop())); } catch {} });
-      return out.length ? out : undefined;
-    }
-  ];
-  for (const a of attempts) {
-    try { const r = await a(); if (Array.isArray(r) && r.length) { const c = buildChapters(r); if (c.length) { list = c; break; } } } catch {}
+  let list = buildChapters(book.chapters);
+  for (const f of ['chapters.json', 'index.json', 'toc.json']) {
+    if (list.length) break;
+    try {
+      const r = await fetch(urlOf(book.dir, f)); if (!r.ok) continue;
+      const j = await r.json();
+      list = buildChapters(Array.isArray(j) ? j : j?.chapters);
+    } catch {}
   }
-  if (!list) {
-    const cached = store.get('bs.ch.' + book.dir, null);
-    if (cached) list = cached;
+  if (!list.length) {
+    try {
+      const r = await fetch(urlOf(book.dir) + '/');
+      if (r.ok && /html/i.test(r.headers.get('content-type') || '')) {
+        const html = await r.text(); const out = [];
+        html.replace(/href="([^"]+\.(?:md|markdown|txt))"/gi, (_, h) => { try { out.push(decodeURIComponent(h.split('/').pop())); } catch {} });
+        list = buildChapters(out);
+      }
+    } catch {}
+  }
+  if (!list.length) {
+    list = store.get('bs.ch.' + book.dir, null);
+    if (!Array.isArray(list) || !list.length || !list.every(c => typeof c?.file === 'string')) list = null;
   }
   if (!list) throw new Error('无法获取章节目录');
   if (cache === state.chapters) {
