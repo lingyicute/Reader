@@ -301,7 +301,10 @@ input[type=range]::-moz-range-thumb{width:6px;height:40px;border-radius:3px;back
 /* =====================================================================
  * 配置
  * ===================================================================== */
-const BASE = (new URLSearchParams(location.search).get('base') || 'https://bookdata.92li.uk').replace(/\/+$/, '');
+const DEFAULT_BASE = 'https://bookdata.92li.uk';
+const BASE = (new URLSearchParams(location.search).get('base') || DEFAULT_BASE).replace(/\/+$/, '');
+// 默认站沿用原存储键；临时数据站只共享外观设置。
+const bookStore = BASE === DEFAULT_BASE ? 'bs.' : 'bs.base:' + encodeURIComponent(BASE) + ':';
 const COVER_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
 
 /* =====================================================================
@@ -346,10 +349,10 @@ const ic = (n, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="
  * ===================================================================== */
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const settings = Object.assign({ seed: '#6750a4', mode: 'auto', font: 'sans', size: 19, lh: 1.9, width: 'm', coverColor: false, preloadFonts: true }, (v => isObj(v) ? v : {})(store.get('bs.settings', {})));
-const savedProgress = store.get('bs.progress', {});
+const savedProgress = store.get(bookStore + 'progress', {});
 const progress = Object.assign(Object.create(null), isObj(savedProgress) ? savedProgress : {}); // dir -> {ch, y, t, total}
 const saveSettings = () => store.set('bs.settings', settings);
-const saveProgressStore = () => store.set('bs.progress', progress);
+const saveProgressStore = () => store.set(bookStore + 'progress', progress);
 
 const SEEDS = ['#6750a4', '#3b6fd8', '#00897b', '#43a047', '#ef8a17', '#d8467f', '#d84a3b'];
 // 字体族名 RD * / Nebulove 由下方“阅读字体”模块在运行时从仓库内的 fonts/ 注册；后面的系统字体只是下载完成前（及缺字时）的兜底
@@ -521,11 +524,11 @@ async function loadList(force) {
     const list = listOf(data);
     if (!list) throw new Error('list.json 格式错误');
     setBooks(list);
-    store.set('bs.list', data);
+    store.set(bookStore + 'list', data);
     state.chapters = Object.create(null);
     textCache.clear();
   } catch (e) {
-    const cached = listOf(store.get('bs.list', null));
+    const cached = listOf(store.get(bookStore + 'list', null));
     if (cached) {
       setBooks(cached);
       toast('无法连接数据站，已显示本地缓存');
@@ -581,12 +584,12 @@ async function fetchChapters(book, cache) {
   }
   const fromStore = !list.length;
   if (fromStore) {
-    list = store.get('bs.ch.' + book.dir, null);
+    list = store.get(bookStore + 'ch.' + book.dir, null);
     if (!Array.isArray(list) || !list.length || !list.every(c => typeof c?.file === 'string')) list = null;
   }
   if (!list) throw new Error('无法获取章节目录');
   if (cache === state.chapters) {
-    if (!fromStore) store.set('bs.ch.' + book.dir, list);
+    if (!fromStore) store.set(bookStore + 'ch.' + book.dir, list);
     cache[book.dir] = list;
   }
   return list;
@@ -1020,7 +1023,7 @@ function continueHTML() {
     if (entry?.t && (!p || entry.t > p.t)) { b = book; p = entry; }
   }
   if (!b) return '';
-  const ch = state.chapters[b.dir]?.[p.ch] || store.get('bs.ch.' + b.dir, [])[p.ch];
+  const ch = state.chapters[b.dir]?.[p.ch] || store.get(bookStore + 'ch.' + b.dir, [])[p.ch];
   return `<button class="continue sl" data-act="open-read" data-dir="${esc(b.dir)}" data-ch="${p.ch}">${coverHTML(b)}
     <div class="info"><small>继续阅读</small><b>${esc(b.title)}</b><span>${ch ? `第 ${ch.num} 章 · ${esc(ch.title)}` : `第 ${p.ch + 1} 章`} · 已读 ${pct(b).toFixed(0)}%</span></div><div class="go">${ic('play')}</div></button>`;
 }
