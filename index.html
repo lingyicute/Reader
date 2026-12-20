@@ -1140,7 +1140,16 @@ function bindReaderScroll(book, n, total, id, initialY) {
     record(max > 0 ? clamp(scrollY / max, 0, 1) : 1);
   };
   flushProgress = save;
-  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(upd); } }, { passive: true, signal: sig });
+  const schedule = () => {
+    if (!ticking) { ticking = true; requestAnimationFrame(upd); }
+  };
+  addEventListener('scroll', schedule, { passive: true, signal: sig });
+  addEventListener('resize', schedule, { signal: sig });
+  if (window.ResizeObserver) {
+    const observer = new ResizeObserver(schedule);
+    observer.observe($('#prose'));
+    sig.addEventListener('abort', () => observer.disconnect(), { once: true });
+  }
   addEventListener('pagehide', () => { if (id === routeId) save(); }, { signal: sig });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && id === routeId) save(); }, { signal: sig });
   $('#prose').addEventListener('click', e => {
