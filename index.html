@@ -704,6 +704,31 @@ const fmtMB = n => (n / 1048576).toFixed(n < 10485760 ? 2 : 1) + ' MB';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fcHideTimer = 0, fcRaf = 0, fcId = null;
 
+async function loadFontManifest(url, cache) {
+  const read = async response => {
+    if (!response?.ok) return null;
+    const manifest = await response.json();
+    const files = manifest?.files;
+    return Array.isArray(files) && files.length && files.every(f => typeof f?.f === 'string' && f.f) ? manifest : null;
+  };
+  if (cache) {
+    try {
+      const hit = await read(await cache.match(url));
+      if (hit) return hit;
+    } catch {}
+  }
+  for (let t = 0; t < 3; t++) {
+    if (t) await sleep(500 * t);
+    try {
+      const manifest = await read(await fetch(url, { cache: 'no-cache' }));
+      if (!manifest) continue;
+      if (cache) cache.put(url, new Response(JSON.stringify(manifest), { headers: { 'content-type': 'application/json' } })).catch(() => {});
+      return manifest;
+    } catch {}
+  }
+  return null;
+}
+
 async function fetchFontBlob(url, cache, onBytes) {
   if (cache) {
     try { const hit = await cache.match(url); if (hit) { const b = await hit.blob(); onBytes(b.size, true); return b; } } catch {}
@@ -763,13 +788,9 @@ async function loadFontFiles(id, st) {
     if (!cached && !st.net) { st.net = true; if (!st.silent) fcRender(id); }
     fontProgress(id);
   };
-  let manifest;
-  for (let t = 0; ; t++) {
-    try { manifest = JSON.parse(await (await fetchFontBlob(base + 'manifest.json', cache, () => {})).text()); break; }
-    catch (e) { if (t >= 2) throw e; await sleep(500 * (t + 1)); }
-  }
+  const manifest = await loadFontManifest(base + 'manifest.json', cache);
+  if (!manifest) return false;
   const files = manifest.files;
-  if (!Array.isArray(files) || !files.length) return false;
   st.total = manifest.size || files.reduce((a, f) => a + f.s, 0);
   let next = 0;
   // 切片一到就注册，不必等全部切片到齐。
