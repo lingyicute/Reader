@@ -441,13 +441,13 @@ function applyReaderVars() {
 mq.addEventListener?.('change', () => settings.mode === 'auto' && applyTheme());
 
 // 从封面提取主色（需要数据站允许 CORS；失败则静默忽略）
-const coverColorCache = {};
+const coverColorCache = new WeakMap();
 function extractCoverColor(book) {
-  if (coverColorCache[book.dir] !== undefined) return Promise.resolve(coverColorCache[book.dir]);
-  return new Promise(resolve => {
+  if (coverColorCache.has(book)) return coverColorCache.get(book);
+  const color = new Promise(resolve => {
     let i = 0;
     const tryNext = () => {
-      if (i >= COVER_EXTS.length + (book.cover ? 1 : 0)) { coverColorCache[book.dir] = null; return resolve(null); }
+      if (i >= COVER_EXTS.length + (book.cover ? 1 : 0)) { return resolve(null); }
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
@@ -464,16 +464,18 @@ function extractCoverColor(book) {
             const wt = o.c * o.c; const rad = o.h * Math.PI / 180;
             x += Math.cos(rad) * wt; y += Math.sin(rad) * wt; w += wt; cs += o.c * wt;
           }
-          if (w < 0.05) { coverColorCache[book.dir] = null; return resolve(null); }
+          if (w < 0.05) { return resolve(null); }
           const res = { h: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360, c: cs / w };
-          coverColorCache[book.dir] = res; resolve(res);
-        } catch { coverColorCache[book.dir] = null; resolve(null); }
+          resolve(res);
+        } catch { resolve(null); }
       };
       img.onerror = () => { i++; tryNext(); };
       img.src = coverUrl(book, i);
     };
     tryNext();
   });
+  coverColorCache.set(book, color);
+  return color;
 }
 let themeToken = 0;
 async function syncCoverTheme(book) {
