@@ -495,7 +495,7 @@ const booksByDir = new Map();
 const textCache = new Map();
 const TEXT_CACHE_LIMIT = 8; // 保留最近阅读和预取的章节
 
-const listOf = d => { const a = Array.isArray(d) ? d : d && d.books; return Array.isArray(a) ? a : []; };
+const listOf = d => { const a = Array.isArray(d) ? d : d && d.books; return Array.isArray(a) ? a : null; };
 function normBook(b) {
   b = isObj(b) ? b : { title: b };
   const str = v => (typeof v === 'string' || typeof v === 'number') ? String(v).trim() : '';
@@ -504,8 +504,8 @@ function normBook(b) {
   const dir = str(b.dir) || str(b.path) || (authors ? `${title} - ${authors}` : title);
   return { ...b, title, authors, dir, searchText: (title + ' ' + authors).toLowerCase(), cover: typeof b.cover === 'string' ? b.cover : '', desc: str(b.description) || str(b.desc) || str(b.summary) };
 }
-function setBooks(data) {
-  state.books = listOf(data).map(normBook);
+function setBooks(list) {
+  state.books = list.map(normBook);
   booksByDir.clear();
   for (const book of state.books) {
     if (!booksByDir.has(book.dir)) booksByDir.set(book.dir, book);
@@ -518,12 +518,14 @@ async function loadList(force) {
     const r = await fetch(urlOf('list.json'), { cache: force ? 'reload' : 'no-cache' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
+    const list = listOf(data);
+    if (!list) throw new Error('list.json 格式错误');
+    setBooks(list);
     store.set('bs.list', data);
     state.chapters = Object.create(null);
     textCache.clear();
-    setBooks(data);
   } catch (e) {
-    const cached = store.get('bs.list', null);
+    const cached = listOf(store.get('bs.list', null));
     if (cached) {
       setBooks(cached);
       toast('无法连接数据站，已显示本地缓存');
