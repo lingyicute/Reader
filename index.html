@@ -734,13 +734,23 @@ async function loadFontManifest(url, cache) {
   return null;
 }
 
-async function fetchFontBlob(url, cache, onBytes) {
-  if (cache) {
-    try { const hit = await cache.match(url); if (hit) { const b = await hit.blob(); onBytes(b.size, true); return b; } } catch {}
+async function fetchFontBlob(url, size, cache, onBytes, retry) {
+  const valid = blob => blob.size > 0 && (!Number.isSafeInteger(size) || blob.size === size);
+  let reload = retry;
+  if (cache && !retry) {
+    try {
+      const hit = await cache.match(url);
+      if (hit) {
+        const blob = await hit.blob();
+        if (hit.ok && valid(blob)) { onBytes(blob.size, true); return blob; }
+        reload = true;
+        await cache.delete(url);
+      }
+    } catch {}
   }
   let got = 0;
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { cache: reload ? 'reload' : 'default' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     let blob;
     if (res.body && res.body.getReader) {
@@ -748,6 +758,7 @@ async function fetchFontBlob(url, cache, onBytes) {
       for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onBytes(value.length, false); }
       blob = new Blob(parts, { type: 'font/woff2' });
     } else { blob = await res.blob(); got = blob.size; onBytes(got, false); }
+    if (!valid(blob)) throw new Error('字体文件大小异常');
     if (cache) cache.put(url, new Response(blob, { headers: { 'content-type': 'font/woff2' } })).catch(() => {});
     return blob;
   } catch (e) { onBytes(-got, false); throw e; }
@@ -812,7 +823,7 @@ async function loadFontFiles(id, st) {
     while (next < files.length) {
       const file = files[next++];
       for (let t = 0; t < 3; t++) {
-        try { register(file, await fetchFontBlob(base + file.f, cache, onBytes)); break; }
+        try { register(file, await fetchFontBlob(base + file.f, file.s, cache, onBytes, t > 0)); break; }
         catch { if (t < 2) await sleep(400 * (t + 1)); }
       }
     }
